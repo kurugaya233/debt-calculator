@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>借款利息 · 剩余应还计算器</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#171a21; --card2:#1d212b; --line:#2a2f3a;
+    --txt:#e8ebf0; --sub:#9aa3b2; --accent:#4f8cff; --accent2:#36c08a;
+    --warn:#ff6b6b; --chip:#222735;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--txt);padding:16px;line-height:1.5}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-size:20px;margin:4px 0 2px}
+  .sub{color:var(--sub);font-size:13px;margin-bottom:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  @media(min-width:620px){.grid{grid-template-columns:repeat(3,1fr)}}
+  label{display:block;font-size:12px;color:var(--sub);margin-bottom:5px}
+  input,select{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--txt);
+    border-radius:9px;padding:10px;font-size:15px;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  .sec-title{font-size:14px;font-weight:600;margin:2px 0 12px;display:flex;align-items:center;gap:8px}
+  .sec-title small{color:var(--sub);font-weight:400;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--sub);font-weight:500;font-size:12px}
+  .pay-row td{padding:6px 4px}
+  .pay-row input{padding:8px}
+  .btn{border:none;border-radius:9px;padding:10px 14px;font-size:14px;cursor:pointer;font-weight:600}
+  .btn-add{background:var(--chip);color:var(--txt);border:1px solid var(--line)}
+  .btn-del{background:transparent;color:var(--warn);border:1px solid var(--line);padding:6px 10px;border-radius:8px;cursor:pointer}
+  .btn-calc{background:var(--accent);color:#fff;width:100%;padding:13px;font-size:16px;margin-top:4px}
+  .toolbar{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .result{background:linear-gradient(135deg,#1b2330,#171a21);border:1px solid #2c3a52}
+  .big{font-size:30px;font-weight:700;color:var(--accent2)}
+  .kv{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed var(--line);font-size:14px}
+  .kv:last-child{border-bottom:none}
+  .kv span:first-child{color:var(--sub)}
+  .muted{color:var(--sub);font-size:12px;margin-top:10px}
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .pill{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;
+    padding:2px 9px;font-size:11px;color:var(--sub);margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>借款利息 · 剩余应还计算器</h1>
+  <div class="sub">按日计息（4×LPR），还款先冲利息再冲本金。改任意数值后点"计算"。</div>
+
+  <!-- 参数 -->
+  <div class="card">
+    <div class="sec-title">① 借款参数</div>
+    <div class="grid">
+      <div><label>借款本金（元）</label><input id="principal" type="number" value="87877"></div>
+      <div><label>借款日期</label><input id="startDate" type="date" value="2026-01-06"></div>
+      <div><label>截止/计算日期</label><input id="endDate" type="date" value="2026-06-08"></div>
+      <div><label>1年期 LPR（%）</label><input id="lpr" type="number" step="0.01" value="3.0"></div>
+      <div><label>倍数</label><input id="mult" type="number" step="0.1" value="4"></div>
+      <div><label>计息基准</label>
+        <select id="base"><option value="365">365 天/年</option><option value="360">360 天/年</option></select>
+      </div>
+      <div><label>还款抵充顺序</label>
+        <select id="order">
+          <option value="interest">先息后本（默认）</option>
+          <option value="principal">先本后息</option>
+        </select>
+      </div>
+    </div>
+    <div class="muted">年利率 = LPR × 倍数 = <b id="rateShow">12.00%</b></div>
+  </div>
+
+  <!-- 还款记录 -->
+  <div class="card">
+    <div class="sec-title">② 还款记录 <small>（日期 + 金额，可增删）</small></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>还款日期</th><th>还款金额（元）</th><th></th></tr></thead>
+        <tbody id="payBody"></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button class="btn btn-add" onclick="addPay()">＋ 添加一笔</button>
+      <button class="btn btn-add" onclick="fillMonthly()">⟳ 按月快速生成</button>
+    </div>
+  </div>
+
+  <button class="btn btn-calc" onclick="calc()">计算剩余应还</button>
+
+  <div class="toolbar" style="margin-top:12px;justify-content:center">
+    <button class="btn btn-add" onclick="exportJSON()">⬇ 导出备份</button>
+    <button class="btn btn-add" onclick="document.getElementById('importFile').click()">⬆ 导入备份</button>
+    <button class="btn btn-del" style="padding:10px 14px" onclick="resetAll()">清空重填</button>
+    <input id="importFile" type="file" accept="application/json" style="display:none" onchange="importJSON(event)">
+  </div>
+  <div class="muted" id="saveHint" style="text-align:center">数据已自动保存在本机浏览器，下次打开自动恢复。</div>
+
+  <!-- 结果 -->
+  <div class="card result" id="resultCard" style="display:none">
+    <div class="sec-title">③ 计算结果</div>
+    <div class="kv"><span>截止日剩余应还合计</span><span class="big" id="rTotal">—</span></div>
+    <div class="kv"><span>其中：剩余本金</span><span id="rPrin">—</span></div>
+    <div class="kv"><span>其中：未还利息（含最后一段）</span><span id="rInt">—</span></div>
+    <div class="kv"><span>累计已还</span><span id="rPaid">—</span></div>
+    <div class="kv"><span>累计利息（全程）</span><span id="rTotInt">—</span></div>
+    <div class="muted" id="warnMsg"></div>
+  </div>
+
+  <!-- 明细 -->
+  <div class="card" id="detailCard" style="display:none">
+    <div class="sec-title">④ 逐期明细</div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>区间</th><th>天数</th><th>期初本金</th><th>本期利息</th><th>还款</th><th>冲本金</th><th>期末本金</th></tr></thead>
+        <tbody id="detailBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="muted">说明：剩余 = 剩余本金 + 未还利息。若还款 &lt; 当期利息，未付利息会结转（不计复利）。本工具用于自行对账估算，最终以借贷约定与法院认定为准。</div>
+</div>
+
+<script>
+function fmt(n){return n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function daysBetween(a,b){return Math.round((new Date(b)-new Date(a))/86400000);}
+function fmtDate(d){return d.slice(5).replace('-','/');}
+
+function payRow(date,amt){
+  const tr=document.createElement('tr');tr.className='pay-row';
+  tr.innerHTML=`<td><input type="date" value="${date||''}"></td>
+    <td><input type="number" value="${amt||''}" placeholder="0"></td>
+    <td><button class="btn-del" onclick="this.closest('tr').remove()">删</button></td>`;
+  document.getElementById('payBody').appendChild(tr);
+}
+function addPay(){payRow('','');}
+
+function fillMonthly(){
+  document.getElementById('payBody').innerHTML='';
+  const start=document.getElementById('startDate').value;
+  const day=parseInt(prompt('每月还款日（几号）？',5)||5);
+  const amt=parseFloat(prompt('每月还款金额（元）？',2880)||0);
+  const count=parseInt(prompt('共还几期？',5)||0);
+  if(!amt||!count){return;}
+  let d=new Date(start);
+  for(let i=0;i<count;i++){
+    let y=d.getFullYear(),m=d.getMonth()+1+i;
+    while(m>12){m-=12;y++;}
+    const dd=String(day).padStart(2,'0');
+    const mm=String(m).padStart(2,'0');
+    payRow(`${y}-${mm}-${dd}`,amt);
+  }
+}
+
+function getPays(){
+  const rows=[...document.querySelectorAll('#payBody tr')];
+  return rows.map(r=>{
+    const i=r.querySelectorAll('input');
+    return {date:i[0].value,amt:parseFloat(i[1].value)||0};
+  }).filter(p=>p.date && p.amt>0).sort((a,b)=>new Date(a.date)-new Date(b.date));
+}
+
+function updateRate(){
+  const r=(parseFloat(document.getElementById('lpr').value)||0)*(parseFloat(document.getElementById('mult').value)||0);
+  document.getElementById('rateShow').textContent=r.toFixed(2)+'%';
+  return r/100;
+}
+['lpr','mult'].forEach(id=>document.getElementById(id).addEventListener('input',updateRate));
+
+function calc(){
+  const P0=parseFloat(document.getElementById('principal').value)||0;
+  const start=document.getElementById('startDate').value;
+  const end=document.getElementById('endDate').value;
+  const base=parseFloat(document.getElementById('base').value);
+  const order=document.getElementById('order').value;
+  const rate=updateRate();
+  const pays=getPays().filter(p=>daysBetween(start,p.date)>=0 && daysBetween(p.date,end)>=0);
+
+  let principal=P0, owedInt=0, lastDate=start, totInt=0, totPaid=0;
+  const rows=[];
+
+  function accrue(from,to){
+    const d=daysBetween(from,to);
+    const intr=principal*rate*d/base;
+    return {d,intr};
+  }
+
+  pays.forEach(p=>{
+    const {d,intr}=accrue(lastDate,p.date);
+    owedInt+=intr; totInt+=intr;
+    let pay=p.amt; totPaid+=p.amt; let toPrin=0;
+    if(order==='interest'){
+      const payInt=Math.min(pay,owedInt); owedInt-=payInt; pay-=payInt;
+      toPrin=Math.min(pay,principal); principal-=toPrin;
+    }else{
+      toPrin=Math.min(pay,principal); principal-=toPrin; pay-=toPrin;
+      const payInt=Math.min(pay,owedInt); owedInt-=payInt;
+    }
+    rows.push({range:fmtDate(lastDate)+'–'+fmtDate(p.date),d,open:principal+toPrin,intr,pay:p.amt,toPrin,close:principal});
+    lastDate=p.date;
+  });
+
+  // 最后一段到截止日
+  const fin=accrue(lastDate,end);
+  if(fin.d>0){
+    owedInt+=fin.intr; totInt+=fin.intr;
+    rows.push({range:fmtDate(lastDate)+'–'+fmtDate(end),d:fin.d,open:principal,intr:fin.intr,pay:0,toPrin:0,close:principal});
+  }
+
+  const total=principal+owedInt;
+
+  // 渲染结果
+  document.getElementById('resultCard').style.display='block';
+  document.getElementById('detailCard').style.display='block';
+  document.getElementById('rTotal').textContent='¥'+fmt(total);
+  document.getElementById('rPrin').textContent='¥'+fmt(principal);
+  document.getElementById('rInt').textContent='¥'+fmt(owedInt);
+  document.getElementById('rPaid').textContent='¥'+fmt(totPaid);
+  document.getElementById('rTotInt').textContent='¥'+fmt(totInt);
+  document.getElementById('warnMsg').textContent =
+    total<0 ? '⚠ 已多还，欠款已结清，负数为多付金额。'
+    : (owedInt>0 && total>0 ? '提示：含结转未付利息 ¥'+fmt(owedInt) : '');
+
+  const tb=document.getElementById('detailBody');tb.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.range}</td><td>${r.d}</td><td>${fmt(r.open)}</td>
+      <td>${fmt(r.intr)}</td><td>${r.pay?fmt(r.pay):'—'}</td>
+      <td>${r.toPrin?fmt(r.toPrin):'—'}</td><td>${fmt(r.close)}</td>`;
+    tb.appendChild(tr);
+  });
+}
+
+/* ===== 本地保存 / 导出 / 导入 ===== */
+const STORE_KEY='debtCalc_v1';
+const FIELDS=['principal','startDate','endDate','lpr','mult','base','order'];
+
+function snapshot(){
+  const o={};FIELDS.forEach(f=>o[f]=document.getElementById(f).value);
+  o.pays=getPays();return o;
+}
+function save(){try{localStorage.setItem(STORE_KEY,JSON.stringify(snapshot()));}catch(e){}}
+function applyData(o){
+  FIELDS.forEach(f=>{if(o[f]!==undefined)document.getElementById(f).value=o[f];});
+  document.getElementById('payBody').innerHTML='';
+  (o.pays||[]).forEach(p=>payRow(p.date,p.amt));
+}
+function load(){
+  try{const s=localStorage.getItem(STORE_KEY);if(s){applyData(JSON.parse(s));return true;}}catch(e){}
+  return false;
+}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='借款记录_'+new Date().toISOString().slice(0,10)+'.json';a.click();
+}
+function importJSON(ev){
+  const f=ev.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{try{applyData(JSON.parse(r.result));save();calc();alert('已导入');}catch(e){alert('文件格式不对');}};
+  r.readAsText(f);ev.target.value='';
+}
+function resetAll(){
+  if(!confirm('清空所有数据并恢复初始示例？'))return;
+  localStorage.removeItem(STORE_KEY);location.reload();
+}
+
+/* 任意输入变动后自动保存 */
+document.addEventListener('input',e=>{if(e.target.closest('.wrap'))save();});
+
+/* ===== 初始化 ===== */
+if(!load()){
+  // 首次打开：预填示例（2/5~6/5 各 2880）
+  ['2026-02-05','2026-03-05','2026-04-05','2026-05-05','2026-06-05'].forEach(d=>payRow(d,2880));
+}
+// 包一层：原 calc 后顺带保存
+const _calc=calc;
+calc=function(){_calc();save();};
+updateRate();
+calc();
+</script>
+</body>
+</html>
