@@ -121,6 +121,25 @@
     </div>
   </div>
 
+  <!-- 还清预测 -->
+  <div class="card result">
+    <div class="sec-title">⑤ 还清预测 <small>（从截止日的剩余开始，按固定月供推算）</small></div>
+    <div class="grid">
+      <div><label>每月固定还款（元）</label><input id="predAmt" type="number" value="2880"></div>
+      <div><label>每月还款日（几号）</label><input id="predDay" type="number" min="1" max="31" value="5"></div>
+    </div>
+    <button class="btn btn-calc" style="margin-top:12px" onclick="predict()">预测还清时间</button>
+    <div id="predResult" style="display:none;margin-top:16px">
+      <div class="kv"><span>预计还清日期</span><span class="big" id="pDate" style="font-size:24px">—</span></div>
+      <div class="kv"><span>从截止日起还需期数</span><span id="pN">—</span></div>
+      <div class="kv"><span>还需时长</span><span id="pSpan">—</span></div>
+      <div class="kv"><span>最后一期金额</span><span id="pLast">—</span></div>
+      <div class="kv"><span>后续累计还款</span><span id="pPaid">—</span></div>
+      <div class="kv"><span>后续累计利息</span><span id="pInt">—</span></div>
+      <div class="muted" id="pWarn"></div>
+    </div>
+  </div>
+
   <div class="muted">说明：剩余 = 剩余本金 + 未还利息。若还款 &lt; 当期利息，未付利息会结转（不计复利）。本工具用于自行对账估算，最终以借贷约定与法院认定为准。</div>
 </div>
 
@@ -232,6 +251,73 @@ function calc(){
       <td>${r.toPrin?fmt(r.toPrin):'—'}</td><td>${fmt(r.close)}</td>`;
     tb.appendChild(tr);
   });
+
+  // 存当前截止日剩余状态，供「还清预测」使用
+  window.STATE={principal,owedInt,endDate:end,rate,base,order};
+}
+
+/* ===== 还清预测 ===== */
+function ymd(y,m,d){const last=new Date(y,m,0).getDate();d=Math.min(d,last);
+  return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}
+function firstPayDate(afterStr,D){const a=new Date(afterStr);let y=a.getFullYear(),m=a.getMonth()+1;
+  let cand=ymd(y,m,D);if(daysBetween(afterStr,cand)>0)return cand;
+  m++;if(m>12){m=1;y++;}return ymd(y,m,D);}
+function addOneMonth(str,D){const d=new Date(str);let y=d.getFullYear(),m=d.getMonth()+2;
+  while(m>12){m-=12;y++;}return ymd(y,m,D);}
+function monthsBetween(a,b){const x=new Date(a),y=new Date(b);
+  return (y.getFullYear()-x.getFullYear())*12+(y.getMonth()-x.getMonth());}
+
+function predict(){
+  calc(); // 确保 STATE 是最新的
+  const st=window.STATE;
+  const M=parseFloat(document.getElementById('predAmt').value)||0;
+  const D=parseInt(document.getElementById('predDay').value)||1;
+  const box=document.getElementById('predResult');
+  const warn=document.getElementById('pWarn');
+  box.style.display='block';
+
+  let principal=st.principal, owedInt=st.owedInt;
+  if(principal+owedInt<=0.005){
+    document.getElementById('pDate').textContent='已结清';
+    ['pN','pSpan','pLast','pPaid','pInt'].forEach(id=>document.getElementById(id).textContent='—');
+    warn.textContent='当前余额已为 0，无需再还。';return;
+  }
+  const monthlyInt=principal*st.rate*30/st.base;
+  if(M<=monthlyInt+0.005){
+    document.getElementById('pDate').textContent='永远还不完';
+    ['pN','pSpan','pLast','pPaid','pInt'].forEach(id=>document.getElementById(id).textContent='—');
+    warn.textContent='⚠ 月供 ¥'+fmt(M)+' ≤ 每月利息约 ¥'+fmt(monthlyInt)+'，本金不减反增，请提高月供。';
+    return;
+  }
+
+  let lastDate=st.endDate, payStr=firstPayDate(st.endDate,D);
+  let n=0, totInt=0, totPaid=0, lastPay=0;
+  const CAP=2400;
+  while(n<CAP){
+    const days=daysBetween(lastDate,payStr);
+    const intr=principal*st.rate*days/st.base;
+    owedInt+=intr; totInt+=intr;
+    const bal=principal+owedInt;
+    if(bal<=M+0.005){ n++; lastPay=bal; totPaid+=bal; principal=0; owedInt=0; lastDate=payStr; break; }
+    let pay=M; totPaid+=M;
+    if(st.order==='interest'){
+      const pi=Math.min(pay,owedInt);owedInt-=pi;pay-=pi;principal-=pay;
+    }else{
+      const pp=Math.min(pay,principal);principal-=pp;pay-=pp;owedInt-=Math.min(pay,owedInt);
+    }
+    n++; lastDate=payStr; payStr=addOneMonth(payStr,D);
+  }
+
+  const mb=monthsBetween(st.endDate,lastDate);
+  const yy=Math.floor(mb/12), mm=mb%12;
+  const spanTxt=(yy?yy+' 年 ':'')+mm+' 个月';
+  document.getElementById('pDate').textContent=lastDate.replace(/-/g,'/');
+  document.getElementById('pN').textContent=n+' 期';
+  document.getElementById('pSpan').textContent='约 '+spanTxt;
+  document.getElementById('pLast').textContent='¥'+fmt(lastPay)+(lastPay<M-0.005?'（非整额）':'');
+  document.getElementById('pPaid').textContent='¥'+fmt(totPaid);
+  document.getElementById('pInt').textContent='¥'+fmt(totInt);
+  warn.textContent='前提：利率全程按 '+(st.rate*100).toFixed(2)+'% 不变；实际 LPR 调整会改变结果。';
 }
 
 /* ===== 本地保存 / 导出 / 导入 ===== */
